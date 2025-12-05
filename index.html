@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tabuleiro de Xadrez Interativo</title>
+    <!-- Carrega o Tailwind CSS para estilização geral -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Estilos da fonte para as peças de xadrez */
+        @import url('https://fonts.googleapis.com/css2?family=Merriweather:wght@700&display=swap');
+        
+        body {
+            font-family: 'Merriweather', serif;
+            background-color: #111827; /* Cinza muito escuro */
+            color: #f3f4f6;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .chessboard {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            width: 100%;
+            max-width: 640px; /* Tamanho padrão de desktop */
+            aspect-ratio: 1 / 1; /* Garante que o tabuleiro seja quadrado */
+            border: 8px solid #a16207; /* Borda dourada */
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+            margin-bottom: 20px;
+        }
+
+        /* Cores das casas do tabuleiro */
+        .light {
+            background-color: #fef3c7; /* Amarelo muito claro (quase branco) */
+        }
+        .dark {
+            background-color: #ca8a04; /* Marrom escuro/Dourado */
+        }
+
+        .cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: clamp(2rem, 5vw, 4rem); /* Tamanho responsivo para as peças */
+            cursor: pointer;
+            user-select: none;
+            transition: background-color 0.1s;
+            position: relative;
+        }
+
+        /* Estilo para a peça selecionada */
+        .selected {
+            box-shadow: inset 0 0 0 4px #10b981; /* Borda interna verde brilhante */
+            animation: pulse 1s infinite alternate;
+        }
+
+        /* Estilo para células de destino válidas (simplificadas) */
+        .target {
+            box-shadow: inset 0 0 0 4px #f87171; /* Borda interna vermelha clara */
+            background-color: rgba(248, 113, 113, 0.3) !important;
+        }
+
+        /* Cores das peças */
+        .piece-white {
+            color: #fef3c7; /* Peças brancas em cor clara */
+            text-shadow: 0 0 5px rgba(0, 0, 0, 0.5);
+        }
+        .piece-black {
+            color: #111827; /* Peças pretas em cor escura */
+            text-shadow: 0 0 5px rgba(255, 255, 255, 0.5);
+        }
+
+        @keyframes pulse {
+            from { opacity: 0.9; }
+            to { opacity: 1.0; }
+        }
+
+        /* Responsividade para telas menores */
+        @media (max-width: 640px) {
+            .chessboard {
+                max-width: 90vw;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="text-center mb-6">
+        <h1 class="text-3xl font-bold text-yellow-400">Tabuleiro de Xadrez</h1>
+        <p class="text-sm text-gray-400 mt-2">Clique em uma peça para selecionar e clique em outra casa para mover.</p>
+    </div>
+
+    <div class="chessboard" id="chessboard">
+        <!-- As células do tabuleiro serão geradas aqui pelo JavaScript -->
+    </div>
+    
+    <div id="statusMessage" class="mt-4 p-3 rounded-lg bg-gray-700 text-sm text-yellow-300">
+        Pronto para jogar. Selecione uma peça!
+    </div>
+
+
+    <script>
+        (function() {
+            const boardElement = document.getElementById('chessboard');
+            const statusMessage = document.getElementById('statusMessage');
+
+            // --- Estado do Jogo (Array 2D) ---
+            // Peças Unicode: 
+            // Brancas: ♔(K), ♕(Q), ♖(R), ♗(B), ♘(N), ♙(P)
+            // Pretas:  ♚(k), ♛(q), ♜(r), ♝(b), ♞(n), ♟(p)
+            const INITIAL_BOARD_STATE = [
+                ['♜', '♞', '♝', '♛', '♚', '♝', '♞', '♜'],
+                ['♟', '♟', '♟', '♟', '♟', '♟', '♟', '♟'],
+                [null, null, null, null, null, null, null, null],
+                [null, null, null, null, null, null, null, null],
+                [null, null, null, null, null, null, null, null],
+                [null, null, null, null, null, null, null, null],
+                ['♙', '♙', '♙', '♙', '♙', '♙', '♙', '♙'],
+                ['♖', '♘', '♗', '♕', '♔', '♗', '♘', '♖']
+            ];
+
+            let boardState = JSON.parse(JSON.stringify(INITIAL_BOARD_STATE)); // Cria uma cópia profunda
+            let selectedPiece = null; // Armazena { row, col, piece }
+
+            // --- Funções Auxiliares ---
+
+            function getPieceColor(piece) {
+                if (!piece) return null;
+                // Peças brancas estão em caixa alta no Unicode
+                return piece === piece.toUpperCase() ? 'piece-white' : 'piece-black';
+            }
+
+            function updateStatus(message, isError = false) {
+                statusMessage.textContent = message;
+                statusMessage.className = `mt-4 p-3 rounded-lg text-sm ${isError ? 'bg-red-800 text-yellow-300' : 'bg-gray-700 text-yellow-300'}`;
+            }
+
+            // --- Lógica de Renderização ---
+
+            function renderBoard() {
+                boardElement.innerHTML = ''; // Limpa o tabuleiro
+                
+                for (let row = 0; row < 8; row++) {
+                    for (let col = 0; col < 8; col++) {
+                        const piece = boardState[row][col];
+                        
+                        // Determina a cor da célula
+                        const colorClass = (row + col) % 2 === 0 ? 'light' : 'dark';
+                        
+                        const cell = document.createElement('div');
+                        cell.className = `cell ${colorClass}`;
+                        cell.dataset.row = row;
+                        cell.dataset.col = col;
+                        cell.addEventListener('click', () => handleCellClick(row, col));
+
+                        if (piece) {
+                            const pieceSpan = document.createElement('span');
+                            pieceSpan.textContent = piece;
+                            pieceSpan.className = getPieceColor(piece);
+                            cell.appendChild(pieceSpan);
+                        }
+
+                        // Aplica a classe 'selected' se a peça estiver selecionada
+                        if (selectedPiece && selectedPiece.row === row && selectedPiece.col === col) {
+                            cell.classList.add('selected');
+                        }
+
+                        boardElement.appendChild(cell);
+                    }
+                }
+            }
+            
+            // --- Lógica de Movimento (Simplificada) ---
+
+            function handleCellClick(row, col) {
+                const piece = boardState[row][col];
+                
+                if (selectedPiece) {
+                    // SE JÁ HÁ UMA PEÇA SELECIONADA, ESTE É O DESTINO
+                    
+                    const originRow = selectedPiece.row;
+                    const originCol = selectedPiece.col;
+                    const selectedPieceValue = selectedPiece.piece;
+
+                    if (originRow === row && originCol === col) {
+                        // Clicou duas vezes na mesma peça: Desselecionar
+                        selectedPiece = null;
+                        updateStatus("Seleção cancelada.");
+                    } else {
+                        // Tenta mover a peça
+                        
+                        // 1. Atualiza o estado interno (move a peça de A para B)
+                        boardState[row][col] = selectedPieceValue;
+                        boardState[originRow][originCol] = null;
+
+                        // 2. Limpa a seleção
+                        selectedPiece = null;
+                        updateStatus(`Peça movida para (${String.fromCharCode(97 + col)}${8 - row}). Sua vez de jogar!`);
+                    }
+                } else {
+                    // SE NÃO HÁ PEÇA SELECIONADA, ESTE É O INÍCIO
+                    
+                    if (piece) {
+                        // Seleciona a peça
+                        selectedPiece = { row: row, col: col, piece: piece };
+                        updateStatus(`Peça ${piece} selecionada. Clique no destino.`);
+                    } else {
+                        // Clicou em uma casa vazia sem seleção
+                        updateStatus("Nenhuma peça para selecionar aqui.", true);
+                        return; // Não renderiza para evitar piscar desnecessário
+                    }
+                }
+                
+                renderBoard(); // Renderiza novamente para mostrar o estado atualizado
+            }
+
+
+            // --- Inicialização ---
+
+            window.onload = function() {
+                renderBoard();
+            };
+
+        })();
+    </script>
+</body>
+</html>
